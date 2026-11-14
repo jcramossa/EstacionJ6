@@ -63,7 +63,7 @@ class MainActivity : ComponentActivity() {
                 val exoPlayer = ExoPlayer.Builder(applicationContext).build()
 
                 @Suppress("UNCHECKED_CAST")
-                return MainViewModel(repository, musicRepository, radioRepository, plexRepository, weatherRepository, voiceManager, exoPlayer) as T
+                return MainViewModel(repository, musicRepository, radioRepository, plexRepository, weatherRepository, voiceManager, exoPlayer, applicationContext) as T
             }
         }
     }
@@ -74,8 +74,8 @@ class MainActivity : ComponentActivity() {
         // Solicitar permisos de audio
         requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 0)
 
-        // Permitir orientación horizontal en ambos sentidos (Landscape y Reverse Landscape)
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        // Permitir orientación automática por sensor (Vertical y Horizontal)
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR
 
         // Configurar pantalla completa total (Modo Inmersivo)
         hideSystemUI()
@@ -93,14 +93,20 @@ class MainActivity : ComponentActivity() {
             val state by viewModel.uiState.collectAsState()
             SmartHubDashboard(
                 state = state,
+                onNavigate = { screen -> viewModel.navigateToScreen(screen) },
+                onUserInteraction = { viewModel.onUserInteraction() },
                 onToggleRelay = { turnOn -> viewModel.toggleRelay(turnOn) },
                 onManualWake = { viewModel.manualWake() },
                 onVoiceMicClick = { viewModel.startVoiceAssistant() },
                 onToggleMusic = { viewModel.toggleMusic() },
+                onConfiguringAlarm = { configuring -> viewModel.setConfiguringAlarm(configuring) },
+                onAddAlarm = { h, m, repeat, date, msg, isRem, isSilent, soundUri, soundTitle ->
+                    viewModel.addAlarm(h, m, repeat, date, msg, isRem, isSilent, soundUri, soundTitle)
+                },
                 onDeleteAlarm = { id -> viewModel.deleteAlarm(id) },
                 onToggleAlarm = { id, enabled -> viewModel.toggleAlarm(id, enabled) },
                 onDismissAlarm = { viewModel.dismissAlarm() },
-                player = viewModel.player // Necesitamos exponer el player en el ViewModel
+                player = viewModel.player
             )
         }
     }

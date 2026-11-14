@@ -8,6 +8,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.util.Log
+import com.example.estacionj6.data.model.HubScreen
 import com.google.ai.client.generativeai.GenerativeModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -48,6 +49,10 @@ class VoiceAssistantManager(private val context: Context) : TextToSpeech.OnInitL
         tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, null)
     }
 
+    fun stopSpeaking() {
+        tts?.stop()
+    }
+
     fun startListening(onResult: (String) -> Unit) {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -85,19 +90,36 @@ class VoiceAssistantManager(private val context: Context) : TextToSpeech.OnInitL
             try {
                 Log.e("SH_LOG", "Pidiendo a $modelName: $text")
                 val prompt = """
-                    Responde SOLO un JSON: {
-                      "response": "..",
-                      "action": "ALARM_SET" | "MUSIC_PLAY" | "MUSIC_STOP" | "RELAY_ON" | "RELAY_OFF" | "RADIO_PLAY" | "YOUTUBE_PLAY" | "PLEX_PLAY",
+                    Responde SOLO un JSON con este formato exacto:
+                    {
+                      "response": "texto breve de confirmación en español",
+                      "action": "ALARM_SET" | "MUSIC_PLAY" | "MUSIC_STOP" | "RELAY_ON" | "RELAY_OFF" | "RADIO_PLAY" | "YOUTUBE_PLAY" | "PLEX_PLAY" | "SHOW_CLOCK" | "SHOW_WEATHER" | "SHOW_MUSIC" | "SHOW_ALARMS",
                       "hour": 8,
                       "minute": 30,
-                      "label": "..",
+                      "label": "mensaje recordatorio o etiqueta",
                       "isReminder": false,
+                      "repeatDays": [2,3,4,5,6],
+                      "specificDate": "2026-11-20",
                       "query": "búsqueda",
                       "season": 1,
                       "episode": 5
                     }
-                    REGLA: PLEX_PLAY si pide "ver", "película" o "serie" de Plex. 
-                    Extrae temporada y episodio si el usuario lo indica.
+                    REGLAS DE ALARMA Y RECORDATORIO (ALARM_SET):
+                    - Si el usuario dice "recordatorio" o "recuérdame": isReminder=true y pon el motivo en "label".
+                    - Si dice día y mes (ej. "el 15 de marzo", "el 4 de abril"): calcula "specificDate" en formato "YYYY-MM-DD". Si el mes es menor al actual (estamos a finales de 2026), asume el año que corresponda.
+                    - Si dice "días de la semana", "de lunes a viernes" o "entre semana": pon "repeatDays" como [2,3,4,5,6] (en Calendar de Java: 2=Lunes, 3=Martes, 4=Miércoles, 5=Jueves, 6=Viernes).
+                    - Si dice "los fines de semana": repeatDays=[1,7] (1=Domingo, 7=Sábado).
+                    - Si dice "todos los días": repeatDays=[1,2,3,4,5,6,7].
+                    - Si dice un día concreto recurrente (ej. "todos los martes"): repeatDays=[3] (Domingo=1, Lunes=2, Martes=3, Miércoles=4, Jueves=5, Viernes=6, Sábado=7).
+                    - Si no menciona día: se asume para hoy/mañana sin repeatDays ni specificDate.
+                    
+                    OTRAS REGLAS:
+                    - PLEX_PLAY si pide "ver", "película" o "serie" de Plex.
+                    - SHOW_WEATHER si pide el tiempo/clima.
+                    - SHOW_CLOCK si pide volver al reloj.
+                    - SHOW_MUSIC si pide ver la música o reproductor.
+                    - SHOW_ALARMS si pide ver alarmas.
+                    
                     Frase: "$text"
                 """.trimIndent()
 
@@ -121,7 +143,15 @@ class VoiceAssistantManager(private val context: Context) : TextToSpeech.OnInitL
                             val m = try { json.get("minute").toString().toInt() } catch(e: Exception) { 0 }
                             val label = json.optString("label", "").ifEmpty { null }
                             val isRem = json.optBoolean("isReminder", false)
-                            if (h in 0..23) onCommand(AssistantCommand.AlarmSet(h, m, null, null, label, isRem))
+                            val specificDate = json.optString("specificDate", "").ifEmpty { null }
+                            val repeatDays = if (json.has("repeatDays")) {
+                                val arr = json.optJSONArray("repeatDays")
+                                if (arr != null) {
+                                    (0 until arr.length()).map { arr.getInt(it) }
+                                } else null
+                            } else null
+
+                            if (h in 0..23) onCommand(AssistantCommand.AlarmSet(h, m, repeatDays, specificDate, label, isRem))
                         }
                         "MUSIC_PLAY" -> onCommand(AssistantCommand.MusicPlay(json.optString("query", text)))
                         "RADIO_PLAY" -> onCommand(AssistantCommand.RadioPlay(json.optString("query", text)))
@@ -135,6 +165,10 @@ class VoiceAssistantManager(private val context: Context) : TextToSpeech.OnInitL
                         "MUSIC_STOP" -> onCommand(AssistantCommand.MusicStop)
                         "RELAY_ON" -> onCommand(AssistantCommand.RelayOn)
                         "RELAY_OFF" -> onCommand(AssistantCommand.RelayOff)
+                        "SHOW_CLOCK" -> onCommand(AssistantCommand.Navigate(HubScreen.CLOCK))
+                        "SHOW_WEATHER" -> onCommand(AssistantCommand.Navigate(HubScreen.WEATHER))
+                        "SHOW_MUSIC" -> onCommand(AssistantCommand.Navigate(HubScreen.MUSIC))
+                        "SHOW_ALARMS" -> onCommand(AssistantCommand.Navigate(HubScreen.ALARMS_SETTINGS))
                         else -> onCommand(AssistantCommand.None)
                     }
                 } else {
@@ -145,7 +179,58 @@ class VoiceAssistantManager(private val context: Context) : TextToSpeech.OnInitL
                 val upper = text.uppercase()
                 
                 when {
+                    upper.contains("TIEMPO") || upper.contains("CLIMA") || upper.contains("METEORO") -> {
+                        speak("Mostrando el tiempo")
+                        onCommand(AssistantCommand.Navigate(HubScreen.WEATHER))
+                    }
+                    upper.contains("RELOJ") || upper.contains("INICIO") || upper.contains("PANTALLA PRINCIPAL") -> {
+                        speak("Volviendo al reloj")
+                        onCommand(AssistantCommand.Navigate(HubScreen.CLOCK))
+                    }
+                    (upper.contains("VER ALARMA") || upper.contains("VER RECORDATORIO") || upper.contains("MIS ALARMAS")) -> {
+                        speak("Mostrando alarmas")
+                        onCommand(AssistantCommand.Navigate(HubScreen.ALARMS_SETTINGS))
+                    }
                     upper.contains("ALARMA") || upper.contains("RECUÉRDAME") -> {
+                        // Detección de repetición o días de la semana
+                        var repeatDays: List<Int>? = null
+                        if (upper.contains("TODOS LOS DÍAS") || upper.contains("CADA DÍA")) {
+                            repeatDays = listOf(1, 2, 3, 4, 5, 6, 7)
+                        } else if (upper.contains("DÍAS DE LA SEMANA") || upper.contains("DIAS DE LA SEMANA") || upper.contains("LUNES A VIERNES") || upper.contains("ENTRE SEMANA")) {
+                            repeatDays = listOf(2, 3, 4, 5, 6)
+                        } else if (upper.contains("FIN DE SEMANA") || upper.contains("FINES DE SEMANA")) {
+                            repeatDays = listOf(1, 7)
+                        } else if (upper.contains("LUNES")) repeatDays = listOf(2)
+                        else if (upper.contains("MARTES")) repeatDays = listOf(3)
+                        else if (upper.contains("MIÉRCOLES") || upper.contains("MIERCOLES")) repeatDays = listOf(4)
+                        else if (upper.contains("JUEVES")) repeatDays = listOf(5)
+                        else if (upper.contains("VIERNES")) repeatDays = listOf(6)
+                        else if (upper.contains("SÁBADO") || upper.contains("SABADO")) repeatDays = listOf(7)
+                        else if (upper.contains("DOMINGO")) repeatDays = listOf(1)
+
+                        // Detección de fecha específica (día y mes)
+                        var specificDate: String? = null
+                        val monthsMap = mapOf(
+                            "ENERO" to 1, "FEBRERO" to 2, "MARZO" to 3, "ABRIL" to 4, "MAYO" to 5, "JUNIO" to 6,
+                            "JULIO" to 7, "AGOSTO" to 8, "SEPTIEMBRE" to 9, "OCTUBRE" to 10, "NOVIEMBRE" to 11, "DICIEMBRE" to 12
+                        )
+                        monthsMap.forEach { (mesNombre, mesNum) ->
+                            if (upper.contains(mesNombre)) {
+                                val matchDay = "(\\d{1,2})\\s*(?:DE)?\\s*$mesNombre".toRegex().find(upper)
+                                    ?: "$mesNombre\\s*(\\d{1,2})".toRegex().find(upper)
+                                val day = matchDay?.groupValues?.get(1)?.toIntOrNull()
+                                if (day != null) {
+                                    val now = Calendar.getInstance()
+                                    var year = now.get(Calendar.YEAR)
+                                    val currentMonth = now.get(Calendar.MONTH) + 1
+                                    if (mesNum < currentMonth || (mesNum == currentMonth && day < now.get(Calendar.DAY_OF_MONTH))) {
+                                        year += 1
+                                    }
+                                    specificDate = String.format(Locale.getDefault(), "%04d-%02d-%02d", year, mesNum, day)
+                                }
+                            }
+                        }
+
                         // Extractor de números en palabras (Básico)
                         val wordMap = mapOf(
                             "CERO" to 0, "UNA" to 1, "UNO" to 1, "DOS" to 2, "TRES" to 3, "CUATRO" to 4, "CINCO" to 5,
@@ -171,9 +256,22 @@ class VoiceAssistantManager(private val context: Context) : TextToSpeech.OnInitL
 
                         val h = numbers.getOrNull(0) ?: 8
                         val m = numbers.getOrNull(1) ?: 0
-                        val isRem = upper.contains("RECUÉRDAME")
-                        speak(if (isRem) "Recordatorio a las $h y $m" else "Alarma a las $h y $m")
-                        onCommand(AssistantCommand.AlarmSet(h, m, null, null, text, isRem))
+                        val isRem = upper.contains("RECUÉRDAME") || upper.contains("RECORDATORIO")
+                        val cleanLabel = if (isRem) {
+                            text.replace("(?i)recuérdame|recordatorio|a las|en|para".toRegex(), "").trim()
+                        } else null
+                        
+                        val confirmation = if (isRem) {
+                            "Recordatorio programado a las $h y $m"
+                        } else if (repeatDays != null) {
+                            "Alarma para días de la semana a las $h y $m"
+                        } else if (specificDate != null) {
+                            "Alarma para el $specificDate a las $h y $m"
+                        } else {
+                            "Alarma configurada a las $h y $m"
+                        }
+                        speak(confirmation)
+                        onCommand(AssistantCommand.AlarmSet(h, m, repeatDays, specificDate, cleanLabel, isRem))
                     }
                     upper.contains("RADIO") || upper.contains("EMISORA") -> {
                         val q = text.lowercase().replace("pon la radio", "").replace("pon la emisora", "").replace("radio ", "").trim()
@@ -226,6 +324,7 @@ class VoiceAssistantManager(private val context: Context) : TextToSpeech.OnInitL
     }
 
     sealed class AssistantCommand {
+        data class Navigate(val screen: HubScreen) : AssistantCommand()
         data class MusicPlay(val query: String) : AssistantCommand()
         data class RadioPlay(val query: String) : AssistantCommand()
         data class YouTubePlay(val query: String) : AssistantCommand()

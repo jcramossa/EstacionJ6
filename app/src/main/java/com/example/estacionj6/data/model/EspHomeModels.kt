@@ -26,7 +26,10 @@ data class Alarm(
     val label: String? = null,
     val repeatDays: List<Int>? = null,
     val specificDate: String? = null,
-    val isReminder: Boolean = false // true para Recordatorio, false para Alarma
+    val isReminder: Boolean = false, // true para Recordatorio, false para Alarma
+    val isSilent: Boolean = false, // true para Silenciosa, false para con sonido
+    val soundUri: String? = null, // URI del sonido de móvil seleccionado
+    val soundTitle: String? = null // Nombre descriptivo del tono
 )
 
 // Modelo para Radio
@@ -37,10 +40,20 @@ data class RadioStation(
     @SerializedName("tags") val tags: String? = null
 )
 
+// Pantallas disponibles en la interfaz
+enum class HubScreen {
+    CLOCK,
+    WEATHER,
+    MUSIC,
+    ALARMS_SETTINGS
+}
+
 // Estado unificado que consumirá la interfaz gráfica en Compose
 data class HubUiState(
+    val currentScreen: HubScreen = HubScreen.CLOCK,
     val currentTime: String = "00:00",
     val currentDate: String = "",
+    val nextAlarmFormatted: String? = null,
     val temperature: Float = 0f,
     val humidity: Float = 0f,
     val pressure: Float = 0f,
@@ -87,5 +100,9 @@ data class HubUiState(
     val precipitation: Float = 0f,
     val cloudCover: Float = 0f,
     val weatherDescription: String = "Cargando...",
-    val uvIndex: Float = 0f
+    val uvIndex: Float = 0f,
+    // Hora numérica para el reloj analógico
+    val clockHour: Int = 0,
+    val clockMinute: Int = 0,
+    val clockSecond: Int = 0
 )

@@ -1,5 +1,7 @@
 package com.example.estacionj6.ui.main
 
+import android.content.Context
+import android.media.MediaPlayer
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -7,14 +9,17 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.example.estacionj6.data.model.HubUiState
+import com.example.estacionj6.data.model.HubScreen
 import com.example.estacionj6.data.model.Alarm
 import com.example.estacionj6.data.repository.HubRepository
 import com.example.estacionj6.data.repository.MusicRepository
 import com.example.estacionj6.data.repository.RadioRepository
 import com.example.estacionj6.data.repository.PlexRepository
 import com.example.estacionj6.data.repository.WeatherRepository
+import com.example.estacionj6.util.AlarmSoundHelper
 import com.example.estacionj6.util.VoiceAssistantManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -29,13 +34,17 @@ class MainViewModel(
     private val plexRepository: PlexRepository,
     private val weatherRepository: WeatherRepository,
     private val voiceManager: VoiceAssistantManager,
-    val player: ExoPlayer
+    val player: ExoPlayer,
+    private val context: Context
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(HubUiState())
     val uiState: StateFlow<HubUiState> = _uiState.asStateFlow()
 
-    private val _manualWakeActive = MutableStateFlow(false)
+    private var autoReturnJob: Job? = null
+    private var sleepJob: Job? = null
+    private var isConfiguringAlarm = false
+    private var activeAlarmPlayer: MediaPlayer? = null
 
     init {
         loadAlarms()
@@ -43,13 +52,118 @@ class MainViewModel(
         startPolling()
         setupPlayer()
         setupVoiceManager()
+        resetInactivityTimer()
+    }
+
+    fun setConfiguringAlarm(configuring: Boolean) {
+        isConfiguringAlarm = configuring
+        if (configuring) {
+            // Cancelar de inmediato cualquier apagado o retorno automático
+            sleepJob?.cancel()
+            autoReturnJob?.cancel()
+            _uiState.update { it.copy(isDimmed = false) }
+        } else {
+            resetInactivityTimer()
+        }
+    }
+
+    fun navigateToScreen(screen: HubScreen) {
+        _uiState.update { it.copy(currentScreen = screen) }
+        resetInactivityTimer()
+    }
+
+    fun onUserInteraction() {
+        if (_uiState.value.isDimmed) {
+            manualWake()
+        } else if (!isConfiguringAlarm) {
+            resetInactivityTimer()
+        }
+    }
+
+    fun manualWake() {
+        _uiState.update { it.copy(isDimmed = false) }
+        if (!isConfiguringAlarm) {
+            resetInactivityTimer()
+        }
+    }
+
+    private fun resetInactivityTimer() {
+        if (isConfiguringAlarm) return
+
+        // Cancelar timers anteriores
+        autoReturnJob?.cancel()
+        sleepJob?.cancel()
+
+        // Temporizador de apagado/atenuación de pantalla (20 segundos)
+        sleepJob = viewModelScope.launch {
+            delay(20_000)
+            // No apagar si la alarma está sonando o si se está configurando una alarma
+            if (!_uiState.value.isAlarmFiring && !isConfiguringAlarm) {
+                _uiState.update { it.copy(isDimmed = true, currentScreen = HubScreen.CLOCK) }
+            }
+        }
+
+        // Temporizador de retorno al reloj si estamos en otra pantalla
+        if (_uiState.value.currentScreen != HubScreen.CLOCK) {
+            autoReturnJob = viewModelScope.launch {
+                delay(60_000)
+                val isPlayingMusic = _uiState.value.isPlaying && _uiState.value.currentScreen == HubScreen.MUSIC
+                if (!isPlayingMusic) {
+                    _uiState.update { it.copy(currentScreen = HubScreen.CLOCK) }
+                }
+            }
+        }
     }
 
     private fun loadAlarms() {
         Log.e("SH_LOG", "Cargando alarmas...")
         val alarms = repository.getAlarms()
         Log.e("SH_LOG", "Total alarmas: ${alarms.size}")
-        _uiState.update { it.copy(alarms = alarms) }
+        val nextFormatted = calculateNextAlarm(alarms)
+        _uiState.update { it.copy(alarms = alarms, nextAlarmFormatted = nextFormatted) }
+    }
+
+    private fun calculateNextAlarm(alarms: List<Alarm>): String? {
+        val enabledAlarms = alarms.filter { it.isEnabled }
+        if (enabledAlarms.isEmpty()) return null
+
+        val now = Calendar.getInstance()
+        val currentHour = now.get(Calendar.HOUR_OF_DAY)
+        val currentMinute = now.get(Calendar.MINUTE)
+
+        // Buscar alarmas que suenan hoy más tarde
+        val todayLater = enabledAlarms
+            .filter { alarm ->
+                val timeMatch = alarm.hour > currentHour || (alarm.hour == currentHour && alarm.minute > currentMinute)
+                if (!timeMatch) return@filter false
+                if (alarm.repeatDays != null) alarm.repeatDays.contains(now.get(Calendar.DAY_OF_WEEK))
+                else if (alarm.specificDate != null) {
+                    val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(now.time)
+                    alarm.specificDate == todayStr
+                } else true
+            }
+            .minByOrNull { it.hour * 60 + it.minute }
+
+        return if (todayLater != null) {
+            val typePrefix = if (todayLater.isReminder) "Recordatorio" else "Alarma"
+            val label = todayLater.label?.let { " ($it)" } ?: ""
+            "$typePrefix hoy ${String.format(Locale.getDefault(), "%02d:%02d", todayLater.hour, todayLater.minute)}$label"
+        } else {
+            // Suenan mañana o el día más cercano
+            val earliest = enabledAlarms.minByOrNull { it.hour * 60 + it.minute }
+            earliest?.let {
+                val typePrefix = if (it.isReminder) "Recordatorio" else "Alarma"
+                val label = it.label?.let { msg -> " ($msg)" } ?: ""
+                val dayDesc = if (it.repeatDays != null) {
+                    "días de semana"
+                } else if (it.specificDate != null) {
+                    it.specificDate
+                } else {
+                    "mañana"
+                }
+                "$typePrefix $dayDesc ${String.format(Locale.getDefault(), "%02d:%02d", it.hour, it.minute)}$label"
+            }
+        }
     }
 
     private fun setupVoiceManager() {
@@ -123,15 +237,24 @@ class MainViewModel(
                     
                     if (firedAlarm != null) {
                         if (firedAlarm.isReminder) {
-                            firedAlarm.label?.let { msg -> voiceManager.speak("Atención, recordatorio: $msg") }
+                            if (!firedAlarm.isSilent) {
+                                firedAlarm.label?.let { msg -> voiceManager.speak("Atención, recordatorio: $msg") }
+                            }
                         } else {
-                            voiceManager.speak("Alarma activada")
+                            if (!firedAlarm.isSilent) {
+                                AlarmSoundHelper.stopAlarmSound(activeAlarmPlayer)
+                                activeAlarmPlayer = AlarmSoundHelper.startAlarmSound(context, firedAlarm.soundUri)
+                                voiceManager.speak("Alarma activada")
+                            }
                         }
                     }
 
                     currentState.copy(
                         currentTime = timeFormat.format(now),
                         currentDate = dateFormat.format(now).replaceFirstChar { it.uppercase() },
+                        clockHour = currentHour,
+                        clockMinute = currentMinute,
+                        clockSecond = currentSecond,
                         isAlarmFiring = if (firedAlarm != null && !firedAlarm.isReminder) true else currentState.isAlarmFiring,
                         firingAlarmLabel = firedAlarm?.label ?: currentState.firingAlarmLabel
                     )
@@ -191,11 +314,10 @@ class MainViewModel(
                     temperature = status.ahtTemp,
                     humidity = status.ahtHum,
                     pressure = status.bmpPressure,
-                    isPresenceDetected = status.presence,
-                    isMovingPresence = status.movement,
-                    isStaticPresence = status.staticPresence,
+                    isPresenceDetected = false,
+                    isMovingPresence = false,
+                    isStaticPresence = false,
                     isRelayOn = status.relay,
-                    isDimmed = !status.presence && !_manualWakeActive.value && !currentState.isAlarmFiring,
                     isLoading = false,
                     error = null
                 )
@@ -233,16 +355,6 @@ class MainViewModel(
         }
     }
 
-    fun manualWake() {
-        viewModelScope.launch {
-            _manualWakeActive.value = true
-            _uiState.update { it.copy(isDimmed = false) }
-            delay(30_000)
-            _manualWakeActive.value = false
-            _uiState.update { it.copy(isDimmed = !it.isPresenceDetected && !it.isAlarmFiring) }
-        }
-    }
-
     fun toggleRelay(turnOn: Boolean) {
         Log.e("SH_LOG", ">>> toggleRelay llamado con: $turnOn")
         viewModelScope.launch(Dispatchers.IO) {
@@ -258,9 +370,29 @@ class MainViewModel(
         }
     }
 
-    fun addAlarm(hour: Int, minute: Int, repeatDays: List<Int>? = null, specificDate: String? = null, label: String? = null, isReminder: Boolean = false) {
-        Log.e("SH_LOG", "Añadiendo ${if (isReminder) "Recordatorio" else "Alarma"}: $hour:$minute")
-        val newAlarm = Alarm(hour = hour, minute = minute, repeatDays = repeatDays, specificDate = specificDate, label = label, isReminder = isReminder)
+    fun addAlarm(
+        hour: Int,
+        minute: Int,
+        repeatDays: List<Int>? = null,
+        specificDate: String? = null,
+        label: String? = null,
+        isReminder: Boolean = false,
+        isSilent: Boolean = false,
+        soundUri: String? = null,
+        soundTitle: String? = null
+    ) {
+        Log.e("SH_LOG", "Añadiendo ${if (isReminder) "Recordatorio" else "Alarma"}: $hour:$minute (silencioso=$isSilent, sonido=$soundTitle)")
+        val newAlarm = Alarm(
+            hour = hour,
+            minute = minute,
+            repeatDays = repeatDays,
+            specificDate = specificDate,
+            label = label,
+            isReminder = isReminder,
+            isSilent = isSilent,
+            soundUri = soundUri,
+            soundTitle = soundTitle
+        )
         repository.saveAlarm(newAlarm)
         loadAlarms()
     }
@@ -276,10 +408,14 @@ class MainViewModel(
     }
 
     fun dismissAlarm() {
+        AlarmSoundHelper.stopAlarmSound(activeAlarmPlayer)
+        activeAlarmPlayer = null
+        voiceManager.stopSpeaking()
         _uiState.update { it.copy(isAlarmFiring = false) }
     }
 
     fun startVoiceAssistant() {
+        manualWake()
         Log.e("SH_LOG", "Iniciando asistente de voz...")
         voiceManager.startListening { transcript ->
             Log.e("SH_LOG", "Voz recibida: $transcript")
@@ -294,14 +430,28 @@ class MainViewModel(
     private fun handleAssistantCommand(command: VoiceAssistantManager.AssistantCommand) {
         Log.e("SH_LOG", "Acción IA: ${command.javaClass.simpleName}")
         when (command) {
-            is VoiceAssistantManager.AssistantCommand.MusicPlay -> playMusic(command.query)
-            is VoiceAssistantManager.AssistantCommand.RadioPlay -> playRadio(command.query)
-            is VoiceAssistantManager.AssistantCommand.YouTubePlay -> playYouTube(command.query)
-            is VoiceAssistantManager.AssistantCommand.PlexPlay -> playPlex(command.query, command.season, command.episode)
+            is VoiceAssistantManager.AssistantCommand.Navigate -> navigateToScreen(command.screen)
+            is VoiceAssistantManager.AssistantCommand.MusicPlay -> {
+                navigateToScreen(HubScreen.MUSIC)
+                playMusic(command.query)
+            }
+            is VoiceAssistantManager.AssistantCommand.RadioPlay -> {
+                navigateToScreen(HubScreen.MUSIC)
+                playRadio(command.query)
+            }
+            is VoiceAssistantManager.AssistantCommand.YouTubePlay -> {
+                navigateToScreen(HubScreen.MUSIC)
+                playYouTube(command.query)
+            }
+            is VoiceAssistantManager.AssistantCommand.PlexPlay -> {
+                navigateToScreen(HubScreen.MUSIC)
+                playPlex(command.query, command.season, command.episode)
+            }
             is VoiceAssistantManager.AssistantCommand.MusicStop -> stopMusic()
             is VoiceAssistantManager.AssistantCommand.RelayOn -> toggleRelay(true)
             is VoiceAssistantManager.AssistantCommand.RelayOff -> toggleRelay(false)
             is VoiceAssistantManager.AssistantCommand.AlarmSet -> {
+                navigateToScreen(HubScreen.ALARMS_SETTINGS)
                 addAlarm(command.hour, command.minute, command.repeatDays, command.specificDate, command.label, command.isReminder)
             }
             else -> {}
@@ -425,6 +575,8 @@ class MainViewModel(
 
     override fun onCleared() {
         super.onCleared()
+        AlarmSoundHelper.stopAlarmSound(activeAlarmPlayer)
+        activeAlarmPlayer = null
         player.release()
         voiceManager.release()
     }
