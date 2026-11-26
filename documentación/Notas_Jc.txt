@@ -1,0 +1,164 @@
+El proyecto es una aplicación Android monomódulo en Kotlin orientada a un panel domótico/multimedia tipo kiosk para Samsung J6.
+Tecnología y estructura
+• Gradle Kotlin DSL, módulo único :app.
+• Jetpack Compose + Material 3.
+• Retrofit/OkHttp, Media3/ExoPlayer, Coil, Gemini AI y YouTube Player.
+• SDK mínimo 23 y objetivo 37.
+• Arquitectura manual basada en MVVM: ViewModel -> Repositories -> Retrofit APIs.
+• El proyecto contiene artefactos generados (build/, .gradle/, .idea/) junto con código fuente y documentación.
+
+Organización principal
+• app/src/main/java/com/example/estacionj6/MainActivity.kt: ciclo kiosk, permisos, pantalla inmersiva y composición del ViewModel.
+• ui/main/MainViewModel.kt: reloj, alarmas, sondeo cada 5 segundos, batería, voz y estado central.
+• ui/components/: pantallas Compose para reloj, clima, música y alarmas.
+• ui/theme/: tema, colores y tipografía.
+• data/model/: modelos de ESPHome, clima, Plex y Navidrome.
+• data/remote/: interfaces Retrofit y clientes HTTP.
+• data/repository/: implementación de repositorios y acceso mediante SharedPreferences.
+• util/: batería, sonido de alarmas y asistente de voz.
+• documentación/: documentación técnica modular en Markdown, HTML y PDF.
+
+Observaciones relevantes
+• HubUiState concentra el estado de navegación, sensores, clima, multimedia, voz y alarmas.
+• La inyección de dependencias está implementada manualmente en MainActivity, sin Hilt.
+• Los alarmas usan SharedPreferences; no existe una base Room.
+• Hay direcciones IP privadas y credenciales/tokens codificados directamente en el código.
+• El proyecto tiene una mezcla de aliases de versión y dependencias explícitas en app/build.gradle.kts.
+• El estado Git muestra que gran parte del proyecto está sin seguimiento o como archivo eliminado/agregado, por lo que conviene revisar .gitignore y el staging antes de confirmar cambios.
+
+---------------------------------------------------------------
+MAINACTIVITY. 
+---------------------------------------------------------------
+
+Sí. Voy a desglosar MainActivity por responsabilidades, ciclo de vida, configuración de UI, construcción de dependencias y riesgos operativos concretos.
+Read
+MainActivity.kt
+: 1-140
+Read
+AndroidManifest.xml
+: 1-80
+Searched
+startVoiceAssistant|dismissAlarm|toggleMusic|onCleared|onDestroy|onPause|onResume|onStop
+Searched
+onUserLeaveHint|onBackPressed|hideSystemUI|WindowInsetsController|requestedOrientation|requestPermissions
+Sí. MainActivity es el punto de composición de toda la aplicación: configura el modo kiosk, crea las dependencias principales y conecta Jetpack Compose con el MainViewModel.
+ Responsabilidad general
+La clase tiene cuatro responsabilidades:
+1. Construir manualmente los repositorios y servicios.
+2. Mantener la pantalla inmersiva y siempre activa.
+3. Impedir la salida mediante la navegación del sistema.
+4. Renderizar SmartHubDashboard y repartir eventos hacia el ViewModel.
+MainActivity
+  -> MainViewModel 
+     -> HubRepository
+     -> MusicRepository
+     -> RadioRepository
+     -> PlexRepository
+     -> WeatherRepository
+     -> VoiceAssistantManager
+     -> ExoPlayer
+  -> SmartHubDashboard
+ Construcción de dependencias
+El ViewModelProvider.Factory de las líneas 30-67 construye toda la aplicación manualmente.
+ 
+ Puntos positivos
+• Las dependencias están centralizadas en un único lugar.
+• Los repositorios reciben sus APIs concretas.
+• applicationContext evita guardar el Context de una Activity dentro de servicios de larga duración.
+• ExoPlayer pertenece al ViewModel y se libera en onCleared().
+ 
+ Problemas estructurales
+• La Activity contiene demasiados detalles de infraestructura.
+• Requiere construir manualmente el repositorio de música, radio, Plex, clima y voz.
+• Duplica algunas URLs que ya existen en NetworkClient.
+• Es difícil sustituir dependencias en pruebas unitarias o instrumentadas.
+ Seguridad crítica
+Las credenciales y el token están escritos directamente en MainActivity.kt:
+• Usuario y contraseña Navidrome: líneas 41-42.
+• Token Plex: línea 50.
+Tampoco conviene exponerlos en el APK. Deben moverse a configuración local protegida o a una integración con secret storage y configuraciones administradas.
+ 
+ Configuración del ciclo kiosk
+ Permisos
+En onCreate() se solicita RECORD_AUDIO con la API histórica:
+requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 0)
+
+Problemas:
+• No existe un resultado onRequestPermissionsResult para reaccionar al rechazo.
+• No se muestra una explicación previa al usuario.
+• Android puede solicitarlo en un momento inconsistente con el inicio del reconocimiento.
+• La ubicación declarada en el manifiesto requiere permisos iguales que voz; no se solicitan correctamente en tiempo de ejecución.
+
+La implementación debe usar ActivityResultContracts.RequestPermission() y mantener el estado asociado al permiso.
+ Orientación y pantalla
+SCREEN_ORIENTATION_SENSOR permite rotación vertical y horizontal, aunque el diseño está concebido principalmente como panel apaisado.
+Las flags de onCreate() mantienen la pantalla encendida y muestran la app sobre la pantalla de bloqueo. Funcionan, pero son mecanismos históricos y no producen un kiosk seguro por sí solos.
+
+ Inmersión del sistema
+hideSystemUI() implementa dos rutas:
+• Android 11+: usa WindowInsetsController.
+• Android anterior: usa los flags clásicos SYSTEM_UI_FLAG_FULLSCREEN e IMMERSIVE_STICKY.
+Es una solución válida para ocultar barras, pero tiene límites:
+• Solo se fuerza al ganar foco.
+• Las barras pueden reaparecer temporalmente con gestos.
+• No impide que otra app se lance mediante el sistema.
+• Android o el fabricante pueden ignorar parte de esta combinación.
+
+Para un kiosko real se debe usar:
+• Activity.startLockTask() con un perfil Device Owner.
+• Screen Pinning administrado.
+• Gestión mediante Android Enterprise o políticas de dispositivo.
+• Desactivación real de botones desde el sistema administrado.
+
+ Bloqueo de navegación
+ Atrás
+override fun onBackPressed() {
+}
+Esto desactiva efectivamente el botón atrás, pero usa una API obsoleta. La solución moderna es OnBackPressedDispatcher:
+onBackPressedDispatcher.addCallback(this) {
+    if (/* permitir navegación */) {
+        isEnabled = false
+    }
+}
+
+Como sustituto, el callback debe no propagar eventos hacia fuera, pero tampoco puede producir una falsa seguridad frente a gestos o hardware especial.
+
+ Inicio y minimización
+onUserLeaveHint() fuerza que una nueva instancia vuelva al primer plano:
+Intent(this, MainActivity::class.java).apply {
+    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+}
+Esto no es fiable como único mecanismo kiosk:
+• Puede ejecutarse al cambiar a otra app o mostrar diálogos.
+• Puede interferir con permisos y otras Activities.
+• Crea una carrera si Android inicia varias tareas.
+• Android puede restringir inicios desde segundo plano.
+• launchMode="singleInstance" reduce duplicados, pero no garantiza que ninguna otra app pueda quedar encima.
+
+ Conexión con Compose
+setContent() observa HubUiState como StateFlow:
+val state by viewModel.uiState.collectAsState()
+Luego traduce eventos de UI a métodos del ViewModel:
+• navegación;
+• interacción táctil;
+• relé;
+• música;
+• voz;
+• alarmas.
+Esta capa está razonablemente separada. SmartHubDashboard no conoce Retrofit ni Android directamente, y las operaciones de dominio se concentran en MainViewModel.
+El único acoplamiento visible es que la Activity conoce el ViewModel concreto y crea todos sus componentes auxiliares.
+ Riesgos operativos
+• El ViewModel mantiene el reloj y el sondeo interno con trabajos infinitos mientras viva.
+• ExoPlayer se crea una vez con el ViewModel y se libera correctamente al destruirlo.
+• Las credenciales de red están expuestas.
+• android:usesCleartextTraffic="true" permite HTTP sin cifrar a todo el paquete.
+• El modo kiosk es principalmente JavaScript de Android de nivel aplicación, no una configuración de bloqueada con Device Owner.
+• onBackPressed() vacío puede impedir comportamientos esperados sin registrar qué interacción tiene precedencia.
+• No se manejan permisos de ubicación ni resultados de reconocimiento de voz.
+• No existe recuperación si se rechaza RECORD_AUDIO; la interfaz seguirá mostrando el botón como disponible.
+ Conclusión
+MainActivity implementa bien el prototipo de Smart Hub: pantalla completa, estado reactivo, ViewModel y reproducción. Sin embargo, mezcla tres conceptos que conviene separar:
+1. composición y aplicación de Android;
+2. construcción manual de dependencias;
+3. política de seguridad y modo kiosk.
+El siguiente paso arquitectónico más adecuado sería extraer la creación de servicios a una aplicación contenedor o Hilt y mover el comportamiento kiosk a un componente Android administrado.
