@@ -97,7 +97,7 @@ class WeatherRepository(
         Log.d("SH_LOG", "--> Solicitando clima detallado de Open-Meteo para '$locationName' (lat: $lat, lon: $lon)")
         val response = api.getCurrentWeather(lat, lon)
         val current = response.current ?: throw IllegalStateException("No se encontraron datos de clima actuales")
-        
+
         val temp = current.temperature
         val hum = current.humidity
         val press = current.pressure ?: 0f

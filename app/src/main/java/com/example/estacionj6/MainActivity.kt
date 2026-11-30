@@ -23,7 +23,7 @@ import com.example.estacionj6.data.repository.MusicRepository
 import com.example.estacionj6.data.repository.PlexRepository
 import com.example.estacionj6.data.repository.RadioRepository
 import com.example.estacionj6.data.repository.WeatherRepository
-import com.example.estacionj6.ui.components.SmartHubDashboard
+import com.example.estacionj6.ui.components.OrientationHubContainer
 import com.example.estacionj6.ui.main.MainViewModel
 import com.example.estacionj6.util.VoiceAssistantManager
 
@@ -91,7 +91,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val state by viewModel.uiState.collectAsState()
-            SmartHubDashboard(
+            OrientationHubContainer(
                 state = state,
                 onNavigate = { screen -> viewModel.navigateToScreen(screen) },
                 onUserInteraction = { viewModel.onUserInteraction() },
@@ -106,6 +106,7 @@ class MainActivity : ComponentActivity() {
                 onDeleteAlarm = { id -> viewModel.deleteAlarm(id) },
                 onToggleAlarm = { id, enabled -> viewModel.toggleAlarm(id, enabled) },
                 onDismissAlarm = { viewModel.dismissAlarm() },
+                onSelectClockStyle = viewModel::setClockStyle,
                 player = viewModel.player
             )
         }
@@ -120,7 +121,7 @@ class MainActivity : ComponentActivity() {
 
     @Deprecated("Deprecated in Java", ReplaceWith("Unit"))
     @Suppress("MissingSuperCall", "DEPRECATION")
-    override fun onBackPressed() {
+    fun onBackPretssed() {
         // Bloquear el botón de atrás para impedir salir de la interfaz
     }
 

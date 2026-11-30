@@ -32,28 +32,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalConfiguration
-import android.content.res.Configuration
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
 import androidx.media3.common.Player
 import coil.compose.AsyncImage
 import com.example.estacionj6.data.model.Alarm
+import com.example.estacionj6.data.model.ClockStyle as DataModelClockStyle
 import com.example.estacionj6.data.model.HubScreen
 import com.example.estacionj6.data.model.HubUiState
 import com.example.estacionj6.util.AlarmSound
 import com.example.estacionj6.util.AlarmSoundHelper
 import java.util.*
-import kotlin.math.cos
-import kotlin.math.min
-import kotlin.math.sin
 
 @Composable
-fun SmartHubDashboard(
+fun LandScapeHubDashboard(
     state: HubUiState,
     onNavigate: (HubScreen) -> Unit = {},
     onUserInteraction: () -> Unit = {},
@@ -66,7 +57,8 @@ fun SmartHubDashboard(
     onDeleteAlarm: (String) -> Unit,
     onToggleAlarm: (String, Boolean) -> Unit,
     onDismissAlarm: () -> Unit,
-    player: Player
+    player: Player? = null,
+    onSelectClockStyle: (DataModelClockStyle) -> Unit = {}
 ) {
     Box(
         modifier = Modifier
@@ -108,7 +100,7 @@ fun SmartHubDashboard(
 
         // Layout de Pantalla Completa: Barra Lateral Compacta (64dp) + Contenido Máximo
         Row(modifier = Modifier.fillMaxSize()) {
-            HubNavigationRail(
+            LandScapeLeftNavBar(
                 currentScreen = state.currentScreen,
                 onScreenSelected = { screen ->
                     onUserInteraction()
@@ -140,6 +132,10 @@ fun SmartHubDashboard(
                             onAddAlarm = onAddAlarm,
                             onDeleteAlarm = onDeleteAlarm,
                             onToggleAlarm = onToggleAlarm
+                        )
+                        HubScreen.SETTINGS -> SettingsScreenView(
+                            selectedStyle = state.clockStyle,
+                            onSelectClockStyle = onSelectClockStyle
                         )
                     }
                 }
@@ -221,7 +217,7 @@ fun SmartHubDashboard(
 // 1. BARRA DE NAVEGACIÓN LATERAL COMPACTA
 // ==============================================================================
 @Composable
-fun HubNavigationRail(
+fun LandScapeLeftNavBar(
     currentScreen: HubScreen,
     onScreenSelected: (HubScreen) -> Unit
 ) {
@@ -262,6 +258,12 @@ fun HubNavigationRail(
                 label = "Alarmas",
                 isSelected = currentScreen == HubScreen.ALARMS_SETTINGS,
                 onClick = { onScreenSelected(HubScreen.ALARMS_SETTINGS) }
+            )
+            NavIconItem(
+                icon = Icons.Default.Settings,
+                label = "Ajustes",
+                isSelected = currentScreen == HubScreen.SETTINGS,
+                onClick = { onScreenSelected(HubScreen.SETTINGS) }
             )
         }
     }
@@ -1563,6 +1565,53 @@ fun SoundPickerDialog(
                     }) {
                         Text("Cancelar", color = Color.Gray)
                     }
+                }
+            }
+        }
+    }
+}
+
+// ==============================================================================
+// 9. PANTALLA 6: AJUSTES
+// ==============================================================================
+@Composable
+fun SettingsScreenView(
+    selectedStyle: DataModelClockStyle,
+    onSelectClockStyle: (DataModelClockStyle) -> Unit
+){
+    Surface(
+        color = Color(0xFF161616),
+        shape = RoundedCornerShape(22.dp),
+        border = BorderStroke(1.dp, Color(0xFF262626)),
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(4.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ){
+            Text(
+                text = "Modelo de reloj analógico",
+                color = Color(0xFFb0beb5),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Row (
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                DataModelClockStyle.entries.forEach { style ->
+                    FilterChip(
+                        selected = selectedStyle == style,
+                        onClick = { onSelectClockStyle(style)},
+                        label = { Text(style.displayName, fontSize = 13.sp)},
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = Color(0xFF1e88E5),
+                            selectedLabelColor = Color.White
+                        )
+                    )
                 }
             }
         }

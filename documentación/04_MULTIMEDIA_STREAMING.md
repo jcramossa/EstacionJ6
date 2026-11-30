@@ -112,7 +112,7 @@ sequenceDiagram
 
 ## 5. Visualización en Tarjeta Musical (`MusicCard`)
 
-En [`SmartHubDashboard.kt`](file:///home/jcramossa/AndroidStudioProjects/EstacionJ6/app/src/main/java/com/example/estacionj6/ui/components/SmartHubDashboard.kt#L368), la UI presenta un componente unificado para cualquier fuente sonora:
+En [`LandScapeHubDashboard.kt`](file:///home/jcramossa/AndroidStudioProjects/EstacionJ6/app/src/main/java/com/example/estacionj6/ui/components/SmartHubDashboard.kt#L368), la UI presenta un componente unificado para cualquier fuente sonora:
 - **Carátulas con Coil**: Usa `AsyncImage` para descargar y cachear dinámicamente las carátulas tanto de Navidrome como los logotipos de emisoras de radio.
 - **Estados Dinámicos**:
   - Si el reproductor está cargando (`isLoading == true`), muestra un `CircularProgressIndicator` en el botón central.

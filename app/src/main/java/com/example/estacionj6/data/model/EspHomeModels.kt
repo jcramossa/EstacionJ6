@@ -45,8 +45,17 @@ enum class HubScreen {
     CLOCK,
     WEATHER,
     MUSIC,
-    ALARMS_SETTINGS
+    ALARMS_SETTINGS,
+    SETTINGS
 }
+// Tipos de relojes analógicos disponibles.
+
+enum class ClockStyle(val displayName: String) {
+    MODERNO("Moderno"),
+    CLASICO("Clásico"),
+    NOCTURNO("Nocturno")
+}
+
 
 // Estado unificado que consumirá la interfaz gráfica en Compose
 data class HubUiState(
@@ -104,5 +113,6 @@ data class HubUiState(
     // Hora numérica para el reloj analógico
     val clockHour: Int = 0,
     val clockMinute: Int = 0,
-    val clockSecond: Int = 0
+    val clockSecond: Int = 0,
+    val clockStyle: ClockStyle = ClockStyle.MODERNO
 )

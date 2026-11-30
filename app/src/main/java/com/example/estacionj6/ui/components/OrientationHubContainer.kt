@@ -15,23 +15,25 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.media3.common.Player
+import com.example.estacionj6.data.model.ClockStyle
 import com.example.estacionj6.data.model.HubScreen
 import com.example.estacionj6.data.model.HubUiState
 
 @Composable
-fun AdaptiveHubScreen(
+fun OrientationHubContainer(
     state: HubUiState,
-    onNavigate: (HubScreen) -> Unit = {},
-    onUserInteraction: () -> Unit = {},
+    onNavigate: (HubScreen) -> Unit,
+    onUserInteraction: () -> Unit,
     onToggleRelay: (Boolean) -> Unit,
     onManualWake: () -> Unit,
     onVoiceMicClick: () -> Unit,
     onToggleMusic: () -> Unit,
-    onConfiguringAlarm: (Boolean) -> Unit = {},
-    onAddAlarm: (hour: Int, minute: Int, repeatDays: List<Int>?, specificDate: String?, label: String?, isReminder: Boolean, isSilent: Boolean, soundUri: String?, soundTitle: String?) -> Unit = { _, _, _, _, _, _, _, _, _ -> },
+    onConfiguringAlarm: (Boolean) -> Unit,
+    onAddAlarm: (hour: Int, minute: Int, repeatDays: List<Int>?, specificDate: String?, label: String?, isReminder: Boolean, isSilent: Boolean, soundUri: String?, soundTitle: String?) -> Unit,
     onDeleteAlarm: (String) -> Unit,
     onToggleAlarm: (String, Boolean) -> Unit,
     onDismissAlarm: () -> Unit,
+    onSelectClockStyle: (ClockStyle) -> Unit,
     player: Player
 ) {
     val configuration = LocalConfiguration.current
@@ -39,7 +41,7 @@ fun AdaptiveHubScreen(
 
     Box(modifier = Modifier.fillMaxSize()) {
         if (isLandscape) {
-            SmartHubDashboard(
+            LandScapeHubDashboard(
                 state = state,
                 onNavigate = onNavigate,
                 onUserInteraction = onUserInteraction,
@@ -52,16 +54,24 @@ fun AdaptiveHubScreen(
                 onDeleteAlarm = onDeleteAlarm,
                 onToggleAlarm = onToggleAlarm,
                 onDismissAlarm = onDismissAlarm,
+                onSelectClockStyle = onSelectClockStyle,
                 player = player
             )
         } else {
             PortraitHubDashboard(
                 state = state,
+                onNavigate = onNavigate,
+                onUserInteraction = onUserInteraction,
                 onToggleRelay = onToggleRelay,
-                onUserInteraction = onUserInteraction
+                onVoiceMicClick = onVoiceMicClick,
+                onToggleMusic = onToggleMusic,
+                onConfiguringAlarm = onConfiguringAlarm,
+                onAddAlarm = onAddAlarm,
+                onDeleteAlarm = onDeleteAlarm,
+                onToggleAlarm = onToggleAlarm,
+                onSelectClockStyle = onSelectClockStyle
             )
-
-            // Mantener el velo de atenuación AMOLED también en vertical
+            // Atenuación AMOLED en vertical
             val dimAlpha by animateFloatAsState(
                 targetValue = if (state.isDimmed) 0.98f else 0f,
                 animationSpec = tween(durationMillis = 600),
@@ -82,7 +92,7 @@ fun AdaptiveHubScreen(
                 )
             }
 
-            // Mantener la alarma disparada visible aunque el J6 esté en vertical
+            // Alarma disparada visible también en vertical
             if (state.isAlarmFiring) {
                 AlarmFiringOverlay(
                     message = state.firingAlarmLabel,

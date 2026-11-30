@@ -1,6 +1,6 @@
 # Nodo 7: Interfaz Gráfica con Jetpack Compose (Smart Display Glanceable)
 
-Este documento analiza la construcción de la interfaz visual en Jetpack Compose implementada en [`SmartHubDashboard.kt`](file:///home/jcramossa/AndroidStudioProjects/EstacionJ6/app/src/main/java/com/example/estacionj6/ui/components/SmartHubDashboard.kt). La interfaz ha sido diseñada para optimizar la legibilidad a distancia (1 a 2 metros) sobre el panel de 5,6 pulgadas del dispositivo Samsung Galaxy J6 en posición apaisada (*Landscape*).
+Este documento analiza la construcción de la interfaz visual en Jetpack Compose implementada en [`LandScapeHubDashboard.kt`](file:///home/jcramossa/AndroidStudioProjects/EstacionJ6/app/src/main/java/com/example/estacionj6/ui/components/SmartHubDashboard.kt). La interfaz ha sido diseñada para optimizar la legibilidad a distancia (1 a 2 metros) sobre el panel de 5,6 pulgadas del dispositivo Samsung Galaxy J6 en posición apaisada (*Landscape*).
 
 ---
 
@@ -67,7 +67,7 @@ Estructurada en dos tarjetas simétricas amplias:
 
 ## 3. Navegación Táctil, por Voz y Temporizador de Auto-Retorno
 
-1. **Navegación Táctil**: Barra lateral fija izquierda (`HubNavigationRail`) de `76.dp` con botones táctiles de `52.dp` y fondo azul en el tab activo.
+1. **Navegación Táctil**: Barra lateral fija izquierda (`LandScapeLeftNavBar`) de `76.dp` con botones táctiles de `52.dp` y fondo azul en el tab activo.
 2. **Navegación por Voz**:
    - Órdenes como *"Pon el tiempo"*, *"Muestra el clima"* $\rightarrow$ navegan a `WEATHER`.
    - *"Pon la radio..."*, *"Pon música..."* $\rightarrow$ navegan a `MUSIC`.

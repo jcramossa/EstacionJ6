@@ -11,6 +11,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import com.example.estacionj6.data.model.HubUiState
 import com.example.estacionj6.data.model.HubScreen
 import com.example.estacionj6.data.model.Alarm
+import com.example.estacionj6.data.model.ClockStyle
 import com.example.estacionj6.data.repository.HubRepository
 import com.example.estacionj6.data.repository.MusicRepository
 import com.example.estacionj6.data.repository.RadioRepository
@@ -46,12 +47,28 @@ class MainViewModel(
     private var isConfiguringAlarm = false
     private var activeAlarmPlayer: MediaPlayer? = null
 
+    private val prefs = context.getSharedPreferences("hub_j6_prefs", Context.MODE_PRIVATE)
+
     init {
         loadAlarms()
         startClock()
         startPolling()
         setupPlayer()
         setupVoiceManager()
+        resetInactivityTimer()
+        clockStyle()
+    }
+
+    private fun clockStyle() {
+            val saveStyle = prefs.getString("clock_style", ClockStyle.MODERNO.name)
+        val initialStyle = runCatching { ClockStyle.valueOf(saveStyle ?: ClockStyle.MODERNO.name) }
+            .getOrDefault(ClockStyle.MODERNO)
+        _uiState.update { it.copy(clockStyle = initialStyle) }
+    }
+
+    fun setClockStyle(style: ClockStyle) {
+        prefs.edit().putString("clock_style", style.name).apply()
+        _uiState.update { it.copy(clockStyle = style) }
         resetInactivityTimer()
     }
 
@@ -305,6 +322,9 @@ class MainViewModel(
                 )
             }
         }
+            .onFailure { e ->
+                Log.e("SH_LOG", "Error obteniendo clima exterior: ${e.localizedMessage}", e)
+            }
 
         val internalResult = repository.fetchStatus()
 

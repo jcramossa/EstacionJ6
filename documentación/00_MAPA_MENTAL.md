@@ -89,7 +89,7 @@ A continuación se detalla el desglose por nodos para su análisis en profundida
 | **04** | **Multimedia, Audio & Streaming** | [`04_MULTIMEDIA_STREAMING.md`](./04_MULTIMEDIA_STREAMING.md) | `MusicRepository.kt`, `PlexRepository.kt`, `RadioRepository.kt`, `ExoPlayer` |
 | **05** | **Asistente de Voz & Cerebro IA** | [`05_ASISTENTE_VOZ_E_IA.md`](./05_ASISTENTE_VOZ_E_IA.md) | `VoiceAssistantManager.kt`, Gemini 1.5 Flash SDK |
 | **06** | **Meteorología & Geolocalización** | [`06_METEOROLOGIA_Y_GEOLOCALIZACION.md`](./06_METEOROLOGIA_Y_GEOLOCALIZACION.md) | `WeatherRepository.kt`, `WeatherApi.kt`, Open-Meteo |
-| **07** | **Interfaz UI Jetpack Compose** | [`07_INTERFAZ_UI_JETPACK_COMPOSE.md`](./07_INTERFAZ_UI_JETPACK_COMPOSE.md) | `SmartHubDashboard.kt`, `DashboardScreen.kt` |
+| **07** | **Interfaz UI Jetpack Compose** | [`07_INTERFAZ_UI_JETPACK_COMPOSE.md`](./07_INTERFAZ_UI_JETPACK_COMPOSE.md) | `LandScapeHubDashboard.kt`, `DashboardScreen.kt` |
 | **08** | **Evaluación Crítica & Plan de Mejoras** | [`08_EVALUACION_CRITICA_Y_MEJORAS.md`](./08_EVALUACION_CRITICA_Y_MEJORAS.md) | Seguridad, Arquitectura, Rendimiento AMOLED |
 
 ---
